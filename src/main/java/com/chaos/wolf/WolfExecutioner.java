@@ -228,7 +228,7 @@ public class WolfExecutioner implements ModInitializer {
             double hy = ex.vy + Math.abs(Math.sin(ex.tick * 0.3)) * 0.15;
 
             if (ex.lead != null && ex.lead.isAlive() && !v.hasVehicle()) {
-                v.startRiding(ex.lead, true);
+                v.startRiding(ex.lead, true, true);
             }
             v.setInvulnerable(true);
             v.setFrozenTicks(200);
@@ -306,4 +306,4 @@ public class WolfExecutioner implements ModInitializer {
             Text.literal("§c" + e.getName().getString() + " Head §7(Wolf Trophy)"));
         return trophy;
     }
-            }
+                                            }
