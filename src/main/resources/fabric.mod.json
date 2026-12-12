@@ -1,1 +1,11 @@
-
+{
+  "schemaVersion": 1,
+  "id": "chaoswolf",
+  "version": "1.0.0",
+  "name": "Wolf Executioner",
+  "description": "Hit any mob and your tamed wolf stands up, rips it apart and its head drops!",
+  "environment": "*",
+  "entrypoints": { "main": ["com.chaos.wolf.WolfExecutioner"] },
+  "mixins": ["chaoswolf.mixins.json"],
+  "depends": { "fabricloader": ">=0.17.0", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*" }
+}
