@@ -104,6 +104,8 @@ public class WolfExecutioner implements ModInitializer {
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            HorrorEffects.tick();
+
             Iterator<Execution> it = RUNNING.iterator();
             while (it.hasNext()) {
                 Execution ex = it.next();
@@ -145,6 +147,7 @@ public class WolfExecutioner implements ModInitializer {
                 spawnGib(sw, entity, (Item) p[0], entity.getName().getString() + " " + p[1], 0.8);
             }
             entity.dropStack(sw, headFor(entity));
+            HorrorEffects.start(sw, entity.getX(), entity.getY(), entity.getZ());
         });
     }
 
@@ -306,4 +309,4 @@ public class WolfExecutioner implements ModInitializer {
             Text.literal("§c" + e.getName().getString() + " Head §7(Wolf Trophy)"));
         return trophy;
     }
-                                            }
+        }
