@@ -4,11 +4,12 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
-import net.minecraft.block.Blocks;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.passive.TameableEntity;
 import net.minecraft.entity.passive.WolfEntity;
@@ -16,7 +17,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.particle.BlockStateParticleEffect;
+import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
@@ -28,9 +29,9 @@ import net.minecraft.util.math.Box;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -38,9 +39,12 @@ import java.util.UUID;
 public class WolfExecutioner implements ModInitializer {
     private static final Random RNG = new Random();
 
-    // Execution timeline (ticks, 20 ticks = 1 second)
     private static final int RIP_TICKS = 200;
     private static final int AFTER_TICKS = 50;
+
+    private static final DustParticleEffect BLOOD_BIG = new DustParticleEffect(0x8B0000, 1.6f);
+    private static final DustParticleEffect BLOOD_MID = new DustParticleEffect(0xB00000, 1.2f);
+    private static final DustParticleEffect BLOOD_DRIP = new DustParticleEffect(0xFF1010, 0.9f);
 
     private static final Object[][] PARTS = {
         {Items.ROTTEN_FLESH, "Torn Arm"},
@@ -65,7 +69,11 @@ public class WolfExecutioner implements ModInitializer {
         Map<WolfEntity, double[]> anchors = new HashMap<>();
         double cx, cy, cz;
         Execution(LivingEntity v, List<WolfEntity> w) {
-            victim = v; wolves = w; cx = v.getX(); cy = v.getY(); cz = v.getZ();
+            victim = v;
+            wolves = w;
+            cx = v.getX();
+            cy = v.getY();
+            cz = v.getZ();
         }
     }
 
@@ -107,6 +115,7 @@ public class WolfExecutioner implements ModInitializer {
                 }
                 if (!keep) {
                     if (ex.victim.isAlive()) {
+                        if (ex.victim.hasVehicle()) ex.victim.stopRiding();
                         ex.victim.setInvulnerable(false);
                         ex.victim.setNoGravity(false);
                         ex.victim.setFrozenTicks(0);
@@ -125,15 +134,15 @@ public class WolfExecutioner implements ModInitializer {
             if (entity instanceof PlayerEntity) return;
             if (!(source.getAttacker() instanceof WolfEntity wolf) || !wolf.isTamed()) return;
 
-            bloodBurst(sw, entity, 220);
+            bloodBurst(sw, entity, 260);
             sw.spawnParticles(ParticleTypes.DAMAGE_INDICATOR, entity.getX(), entity.getY() + 1, entity.getZ(), 20, 0.5, 0.5, 0.5, 0.1);
             sw.playSound(null, entity.getBlockPos(), SoundEvents.ENTITY_RAVAGER_ROAR, SoundCategory.NEUTRAL, 1f, 1.2f);
             sw.playSound(null, entity.getBlockPos(), SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.NEUTRAL, 2f, 0.5f);
 
-            int count = 6 + RNG.nextInt(3);
+            int count = 8 + RNG.nextInt(4);
             for (int i = 0; i < count; i++) {
                 Object[] p = PARTS[RNG.nextInt(PARTS.length)];
-                spawnGib(sw, entity, (Item) p[0], entity.getName().getString() + " " + p[1], 0.55);
+                spawnGib(sw, entity, (Item) p[0], entity.getName().getString() + " " + p[1], 0.8);
             }
             entity.dropStack(sw, headFor(entity));
         });
@@ -146,7 +155,9 @@ public class WolfExecutioner implements ModInitializer {
 
         if (!ex.killed) {
             if (!v.isAlive()) return false;
-            ex.cx = v.getX(); ex.cy = v.getY(); ex.cz = v.getZ();
+            ex.cx = v.getX();
+            ex.cy = v.getY();
+            ex.cz = v.getZ();
 
             if (!ex.arrived) {
                 ex.approach++;
@@ -154,8 +165,7 @@ public class WolfExecutioner implements ModInitializer {
                 for (WolfEntity w : ex.wolves) {
                     if (!w.isAlive()) continue;
                     if (ex.approach == 1) {
-                        w.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                            net.minecraft.entity.effect.StatusEffects.SPEED, 80, 2));
+                        w.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 80, 2));
                     }
                     if (ex.approach % 10 == 1) w.setAngerDuration(60L);
                     w.getNavigation().startMovingTo(v, 1.6);
@@ -166,7 +176,10 @@ public class WolfExecutioner implements ModInitializer {
                     WolfEntity lead = null;
                     float best = Float.MAX_VALUE;
                     for (WolfEntity w : ex.wolves) {
-                        if (w.isAlive() && w.distanceTo(v) < best) { best = w.distanceTo(v); lead = w; }
+                        if (w.isAlive() && w.distanceTo(v) < best) {
+                            best = w.distanceTo(v);
+                            lead = w;
+                        }
                     }
                     if (lead == null) return false;
                     ex.lead = lead;
@@ -174,7 +187,7 @@ public class WolfExecutioner implements ModInitializer {
                     ex.yaw = (float) Math.toDegrees(Math.atan2(-(v.getX() - lx), v.getZ() - lz));
                     double rad = Math.toRadians(ex.yaw);
                     ex.vx = lx - Math.sin(rad) * 0.7;
-                    ex.vy = ly;
+                    ex.vy = ly + 0.6;
                     ex.vz = lz + Math.cos(rad) * 0.7;
                     ex.anchors.put(lead, new double[]{lx, ly, lz, ex.yaw});
 
@@ -199,44 +212,56 @@ public class WolfExecutioner implements ModInitializer {
                 WolfEntity w = en.getKey();
                 if (!w.isAlive()) continue;
                 double[] an = en.getValue();
-                w.refreshPositionAndAngles(an[0], an[1], an[2], (float) an[3], 0f);
+                double shake = Math.sin(ex.tick * 0.9) * 0.08;
+                w.refreshPositionAndAngles(an[0] + shake, an[1], an[2], (float) an[3], 0f);
                 w.setBodyYaw((float) an[3]);
                 w.setHeadYaw((float) an[3]);
                 w.setVelocity(0, 0, 0);
                 w.getNavigation().stop();
                 if (ex.tick % 10 == 1) w.setAngerDuration(60L);
             }
-            v.refreshPositionAndAngles(ex.vx, ex.vy, ex.vz, ex.yaw, 0f);
-            v.setBodyYaw(ex.yaw);
-            v.setHeadYaw(ex.yaw);
-            v.setVelocity(0, 0, 0);
-            v.setNoGravity(true);
+
+            float sway = (float) Math.sin(ex.tick * 0.35) * 14f;
+            double swayRad = Math.toRadians(ex.yaw + sway);
+            double hx = ex.vx + Math.sin(swayRad) * 0.25;
+            double hz = ex.vz + Math.cos(swayRad) * 0.25;
+            double hy = ex.vy + Math.abs(Math.sin(ex.tick * 0.3)) * 0.15;
+
+            if (ex.lead != null && ex.lead.isAlive() && !v.hasVehicle()) {
+                v.startRiding(ex.lead, true);
+            }
             v.setInvulnerable(true);
             v.setFrozenTicks(200);
 
-            int spurt = 8 + ex.tick / 12;
-            sw.spawnParticles(new BlockStateParticleEffect(ParticleTypes.BLOCK, Blocks.REDSTONE_BLOCK.getDefaultState()),
-                ex.vx, ex.vy + 0.75, ex.vz, spurt, 0.3, 0.12, 0.3, 0.1);
+            int spurt = 10 + ex.tick / 12;
+            sw.spawnParticles(BLOOD_BIG, hx, hy + 0.75, hz, spurt, 0.3, 0.15, 0.3, 0.05);
+            sw.spawnParticles(BLOOD_DRIP, hx, hy + 0.2, hz, 4, 0.25, 0.1, 0.25, 0.02);
 
             if (ex.tick % 5 == 0) {
                 sw.sendEntityStatus(v, (byte) 2);
                 sw.playSound(null, v.getBlockPos(), SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, SoundCategory.NEUTRAL, 1.5f, 0.6f);
             }
 
-            if (ex.tick >= 30 && ex.tick % 25 == 0 && ex.tick < RIP_TICKS - 10) {
-                bloodBurst(sw, v, 50 + ex.tick / 2);
+            if (ex.tick >= 30 && ex.tick % 20 == 0 && ex.tick < RIP_TICKS - 10) {
+                bloodBurst(sw, v, 60 + ex.tick / 2);
                 sw.playSound(null, v.getBlockPos(), SoundEvents.ENTITY_RAVAGER_ROAR, SoundCategory.NEUTRAL, 1f, 0.6f + RNG.nextFloat() * 0.4f);
                 int k = RNG.nextInt(4);
-                if (k == 0) spawnGib(sw, v, Items.ROTTEN_FLESH, v.getName().getString() + " Stomach", 0.3);
-                else if (k == 1) spawnGib(sw, v, Items.STRING, v.getName().getString() + " Intestines", 0.3);
-                else if (k == 2) spawnGib(sw, v, Items.BEEF, v.getName().getString() + " Liver", 0.3);
-                else spawnGib(sw, v, Items.BONE, v.getName().getString() + " Rib Bone", 0.3);
+                if (k == 0) spawnGib(sw, v, Items.ROTTEN_FLESH, v.getName().getString() + " Stomach", 0.5);
+                else if (k == 1) spawnGib(sw, v, Items.STRING, v.getName().getString() + " Intestines", 0.5);
+                else if (k == 2) spawnGib(sw, v, Items.BEEF, v.getName().getString() + " Liver", 0.5);
+                else spawnGib(sw, v, Items.BONE, v.getName().getString() + " Rib Bone", 0.5);
             }
 
             if (ex.tick >= RIP_TICKS) {
                 WolfEntity killer = null;
-                for (WolfEntity w : ex.wolves) { if (w.isAlive()) { killer = w; break; } }
+                for (WolfEntity w : ex.wolves) {
+                    if (w.isAlive()) {
+                        killer = w;
+                        break;
+                    }
+                }
                 if (killer == null) return false;
+                if (v.hasVehicle()) v.stopRiding();
                 v.setInvulnerable(false);
                 v.setNoGravity(false);
                 v.setFrozenTicks(0);
@@ -247,21 +272,21 @@ public class WolfExecutioner implements ModInitializer {
             return true;
         }
 
-        sw.spawnParticles(new BlockStateParticleEffect(ParticleTypes.BLOCK, Blocks.REDSTONE_BLOCK.getDefaultState()),
-            ex.cx, ex.cy + 0.15, ex.cz, 4, 0.6, 0.05, 0.6, 0.02);
+        sw.spawnParticles(BLOOD_MID, ex.cx, ex.cy + 0.15, ex.cz, 6, 0.6, 0.05, 0.6, 0.02);
         return ex.tick < AFTER_TICKS;
     }
 
     private static void bloodBurst(ServerWorld sw, LivingEntity e, int count) {
-        sw.spawnParticles(new BlockStateParticleEffect(ParticleTypes.BLOCK, Blocks.REDSTONE_BLOCK.getDefaultState()),
-            e.getX(), e.getY() + e.getHeight() / 2, e.getZ(), count, 0.45, 0.5, 0.45, 0.2);
+        sw.spawnParticles(BLOOD_BIG, e.getX(), e.getY() + e.getHeight() / 2, e.getZ(), count, 0.45, 0.5, 0.45, 0.2);
+        sw.spawnParticles(BLOOD_MID, e.getX(), e.getY() + e.getHeight() / 2, e.getZ(), count / 2, 0.6, 0.6, 0.6, 0.15);
     }
 
     private static void spawnGib(ServerWorld sw, LivingEntity e, Item item, String name, double power) {
         ItemStack part = new ItemStack(item);
         part.set(DataComponentTypes.CUSTOM_NAME, Text.literal("§4" + name));
         ItemEntity ie = new ItemEntity(sw, e.getX(), e.getY() + e.getHeight() * 0.6, e.getZ(), part,
-            (RNG.nextDouble() - 0.5) * power, 0.25 + RNG.nextDouble() * 0.25, (RNG.nextDouble() - 0.5) * power);
+            (RNG.nextDouble() - 0.5) * power, 0.35 + RNG.nextDouble() * 0.35, (RNG.nextDouble() - 0.5) * power);
+        ie.setPickupDelay(40);
         sw.spawnEntity(ie);
     }
 
@@ -281,4 +306,4 @@ public class WolfExecutioner implements ModInitializer {
             Text.literal("§c" + e.getName().getString() + " Head §7(Wolf Trophy)"));
         return trophy;
     }
-          }
+            }
